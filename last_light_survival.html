@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LAST LIGHT — Survival Protocol</title>
+<style>
+  :root{--cyan:#67f5e2;--gold:#ffd36b;--red:#ff6474;--panel:rgba(7,15,24,.82)}
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071019;color:#eaf5f5;font-family:Inter,Segoe UI,Arial,sans-serif}
+  canvas{display:block;width:100vw;height:100vh;cursor:crosshair}
+  #hud{position:fixed;inset:0;pointer-events:none;padding:18px;display:flex;justify-content:space-between;align-items:flex-start}
+  .panel{background:var(--panel);border:1px solid rgba(103,245,226,.25);border-radius:12px;padding:12px 15px;backdrop-filter:blur(8px);box-shadow:0 8px 30px #0005}
+  .brand{font-weight:900;letter-spacing:3px;color:var(--cyan);font-size:13px}.sub{font-size:10px;letter-spacing:2px;color:#8ba5b1;margin-top:3px}
+  .stats{display:flex;gap:10px}.stat{min-width:112px}.label{font-size:10px;letter-spacing:1.5px;color:#9bb1bb}.value{font-size:20px;font-weight:800;margin-top:4px}
+  .bar{height:6px;background:#26343d;border-radius:8px;margin-top:7px;overflow:hidden}.fill{height:100%;width:100%;background:var(--cyan);transition:width .15s}
+  #objective{position:fixed;top:18px;left:50%;transform:translateX(-50%);text-align:center;max-width:340px}
+  #objective .panel{padding:10px 18px}#objective strong{color:var(--gold);font-size:12px;letter-spacing:1.5px}
+  #hint{position:fixed;bottom:17px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.7px;color:#a9c0c7;background:#071019c9;padding:9px 15px;border:1px solid #ffffff1c;border-radius:30px;white-space:nowrap}
+  #overlay{position:fixed;inset:0;background:radial-gradient(ellipse at center,#142a35d9,#03080df2);display:flex;align-items:center;justify-content:center;text-align:center;padding:20px}
+  .card{max-width:560px;width:100%;padding:35px 32px;background:rgba(5,13,20,.86);border:1px solid #67f5e255;border-radius:20px;box-shadow:0 20px 90px #0009}
+  h1{font-size:clamp(38px,8vw,68px);line-height:.9;margin:8px 0 12px;letter-spacing:5px;color:#f4ffff;text-shadow:0 0 28px #67f5e244}
+  .eyebrow{color:var(--cyan);letter-spacing:4px;font-size:11px;font-weight:800}.desc{color:#a9bec5;line-height:1.65;font-size:14px;margin:18px auto;max-width:430px}
+  button{pointer-events:auto;border:0;background:var(--cyan);color:#061218;font-weight:900;letter-spacing:2px;padding:15px 30px;border-radius:8px;cursor:pointer;font-size:12px;transition:.2s}
+  button:hover{transform:translateY(-2px);filter:brightness(1.1);box-shadow:0 8px 28px #67f5e444}
+  .keys{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:20px 0;color:#9db4bc;font-size:11px}.keys span{border:1px solid #ffffff25;border-radius:5px;padding:6px 9px}
+  #toast{position:fixed;top:24%;left:50%;transform:translateX(-50%);color:var(--gold);font-size:12px;font-weight:800;letter-spacing:2px;text-shadow:0 2px 10px #000;opacity:0;transition:opacity .25s;pointer-events:none}
+  @media(max-width:650px){.stats{gap:5px}.stat{min-width:75px}.value{font-size:16px}#objective{top:100px}.panel{padding:9px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud" style="display:none">
+  <div class="panel"><div class="brand">LAST LIGHT</div><div class="sub">SURVIVAL PROTOCOL</div><div style="margin-top:12px" class="label">HEALTH</div><div class="bar" style="width:160px"><div id="healthbar" class="fill"></div></div><div id="healthnum" class="value">100</div></div>
+  <div class="stats">
+    <div class="panel stat"><div class="label">TIME LEFT</div><div class="value" id="timer">03:00</div></div>
+    <div class="panel stat"><div class="label">SUPPLIES</div><div class="value" id="supplies">0 / 5</div></div>
+    <div class="panel stat"><div class="label">THREATS</div><div class="value" id="threats">0</div></div>
+  </div>
+</div>
+<div id="objective" style="display:none"><div class="panel"><strong>PRIMARY OBJECTIVE</strong><div style="font-size:12px;margin-top:5px">Collect 5 supply caches. Reach extraction when the timer ends.</div></div></div>
+<div id="hint" style="display:none">WASD MOVE &nbsp; • &nbsp; MOUSE AIM &nbsp; • &nbsp; LEFT CLICK FIRE &nbsp; • &nbsp; SHIFT SPRINT</div>
+<div id="toast"></div>
+<div id="overlay">
+  <div class="card">
+    <div class="eyebrow">A SURVIVAL EXPERIENCE</div>
+    <h1>LAST<br>LIGHT</h1>
+    <div style="color:#8faab3;letter-spacing:3px;font-size:11px">SURVIVAL PROTOCOL // SECTOR 07</div>
+    <p class="desc">The evacuation zone is lost. Scavenge five supply caches, avoid the infected, and hold out until extraction arrives. Every second counts.</p>
+    <div class="keys"><span>W A S D — MOVE</span><span>MOUSE — AIM</span><span>CLICK — FIRE</span><span>SHIFT — SPRINT</span></div>
+    <button id="start">ENTER THE ZONE</button>
+    <div style="font-size:10px;color:#647b85;margin-top:18px;letter-spacing:1px">BEST PLAYED FULL SCREEN ON PC</div>
+  </div>
+</div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,dpr=1,active=false,ended=false,last=0,elapsed=0,health=100,ammo=Infinity,supplies=0,kills=0,shots=[],enemies=[],loot=[],particles=[],keys={},mouse={x:0,y:0,down:false},player={x:0,y:0,r:13,speed:210,angle:0,inv:0},spawn=0,toastTimer=0;
+const WORLD={w:2200,h:1600};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function rand(a,b){return a+Math.random()*(b-a)}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function say(t){const el=document.getElementById('toast');el.textContent=t;el.style.opacity=1;toastTimer=1.5}
+function reset(){elapsed=0;health=100;supplies=0;kills=0;shots=[];enemies=[];loot=[];particles=[];spawn=0;player.x=WORLD.w/2;player.y=WORLD.h/2;player.inv=0;ended=false;for(let i=0;i<7;i++)spawnEnemy();for(let i=0;i<7;i++)spawnLoot()}
+function spawnEnemy(){let a=rand(0,Math.PI*2),d=rand(430,760);enemies.push({x:clamp(player.x+Math.cos(a)*d,30,WORLD.w-30),y:clamp(player.y+Math.sin(a)*d,30,WORLD.h-30),r:14,hp:2,speed:rand(48,72),hit:0})}
+function spawnLoot(){let x=rand(100,WORLD.w-100),y=rand(100,WORLD.h-100);loot.push({x,y,r:12,taken:false})}
+function screen(){return {x:W/2-player.x,y:H/2-player.y}}
+function worldMouse(){let c=screen();return {x:mouse.x-c.x,y:mouse.y-c.y}}
+function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
+function update(dt){
+ elapsed+=dt;player.inv=Math.max(0,player.inv-dt);spawn-=dt;
+ if(spawn<=0&&enemies.length<18){spawnEnemy();spawn=rand(2.5,4)}
+ let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0),len=Math.hypot(dx,dy)||1;
+ let sprint=keys.shift&&health>12;let speed=player.speed*(sprint?1.45:1);
+ player.x=clamp(player.x+dx/len*speed*dt,20,WORLD.w-20);player.y=clamp(player.y+dy/len*speed*dt,20,WORLD.h-20);
+ let wm=worldMouse();player.angle=Math.atan2(wm.y-player.y,wm.x-player.x);
+ if(mouse.down&&shots.length<30){if(!player.cool||player.cool<=0){shots.push({x:player.x+Math.cos(player.angle)*18,y:player.y+Math.sin(player.angle)*18,vx:Math.cos(player.angle)*690,vy:Math.sin(player.angle)*690,life:1});player.cool=.17}}
+ player.cool=Math.max(0,(player.cool||0)-dt);
+ shots.forEach(s=>{s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;for(let e of enemies){if(e.hp>0&&Math.hypot(e.x-s.x,e.y-s.y)<e.r+4){e.hp--;e.hit=.12;s.life=0;if(e.hp<=0){kills++;for(let i=0;i<7;i++)particles.push({x:e.x,y:e.y,vx:rand(-80,80),vy:rand(-80,80),life:.4})}break}}});
+ shots=shots.filter(s=>s.life>0);
+ enemies.forEach(e=>{if(e.hp<=0)return;let a=Math.atan2(player.y-e.y,player.x-e.x),dist=Math.hypot(player.x-e.x,player.y-e.y);e.x+=Math.cos(a)*e.speed*dt;e.y+=Math.sin(a)*e.speed*dt;e.hit=Math.max(0,e.hit-dt);if(dist<e.r+player.r&&player.inv<=0){health-=9;player.inv=.65;say('YOU HAVE BEEN HIT');if(health<=0)finish(false)}});
+ loot.forEach(l=>{if(!l.taken&&Math.hypot(player.x-l.x,player.y-l.y)<28){l.taken=true;if(supplies<5){supplies++;say('SUPPLY CACHE SECURED')}else{health=Math.min(100,health+15);say('MEDICAL SUPPLIES +15 HEALTH')}}});
+ particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt});particles=particles.filter(p=>p.life>0);
+ if(loot.filter(l=>!l.taken).length<4)spawnLoot();
+ if(elapsed>=180){if(supplies>=5)finish(true);else {elapsed=180;say('EXTRACTION DELAYED — FIND THE CACHES')}}
+ updateHud();
+}
+function updateHud(){let left=Math.max(0,180-elapsed),m=Math.floor(left/60),s=Math.floor(left%60);document.getElementById('timer').textContent=`${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;document.getElementById('supplies').textContent=`${supplies} / 5`;document.getElementById('threats').textContent=enemies.filter(e=>e.hp>0).length;document.getElementById('healthnum').textContent=Math.max(0,Math.ceil(health));document.getElementById('healthbar').style.width=clamp(health,0,100)+'%';document.getElementById('healthbar').style.background=health<35?'#ff6474':'#67f5e2'}
+function draw(){
+ ctx.clearRect(0,0,W,H);let c=screen();ctx.fillStyle='#101d22';ctx.fillRect(0,0,W,H);
+ ctx.save();ctx.translate(c.x,c.y);
+ // grid and world boundary
+ ctx.strokeStyle='#294047';ctx.lineWidth=1;for(let x=0;x<=WORLD.w;x+=80){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,WORLD.h);ctx.stroke()}for(let y=0;y<=WORLD.h;y+=80){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(WORLD.w,y);ctx.stroke()}
+ ctx.strokeStyle='#67f5e244';ctx.lineWidth=5;ctx.strokeRect(0,0,WORLD.w,WORLD.h);
+ // ruins / cover blocks
+ for(let i=0;i<35;i++){let x=(i*317+130)%WORLD.w,y=(i*197+170)%WORLD.h;ctx.fillStyle='#1c3036';ctx.fillRect(x,y,randStatic(i),38);ctx.strokeStyle='#355057';ctx.strokeRect(x,y,randStatic(i),38)}
+ // loot
+ loot.forEach(l=>{if(l.taken)return;ctx.save();ctx.translate(l.x,l.y);ctx.rotate(Math.PI/4);ctx.fillStyle='#ffd36b';ctx.fillRect(-9,-9,18,18);ctx.restore();circle(l.x,l.y,18,'#ffd36b20');ctx.fillStyle='#ffe7a5';ctx.font='10px Arial';ctx.fillText('CACHE',l.x-18,l.y-20)});
+ // extraction zone appears at last 35 seconds
+ if(elapsed>145){let ex=WORLD.w/2,ey=WORLD.h/2-520;ctx.strokeStyle='#67f5e2';ctx.lineWidth=3;ctx.beginPath();ctx.arc(ex,ey,65+Math.sin(elapsed*4)*5,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#67f5e222';ctx.fill();ctx.fillStyle='#67f5e2';ctx.font='bold 12px Arial';ctx.fillText('EXTRACTION',ex-37,ey-80)}
+ enemies.forEach(e=>{if(e.hp<=0)return;circle(e.x,e.y,e.r+5,'#ff647422');circle(e.x,e.y,e.r,e.hit?'#fff':'#a84c58');circle(e.x+4,e.y-3,3,'#1a1118')});
+ shots.forEach(s=>circle(s.x,s.y,4,'#fff0a6'));particles.forEach(p=>circle(p.x,p.y,2,'#ff8b75'));
+ // player
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.angle);if(player.inv>0&&Math.floor(elapsed*14)%2===0)ctx.globalAlpha=.4;circle(0,0,player.r,'#67f5e2');ctx.fillStyle='#0b2024';ctx.fillRect(0,-4,24,8);circle(5,0,4,'#d9fffa');ctx.restore();
+ // vignette
+ ctx.restore();
+ let grad=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.2,W/2,H/2,Math.max(W,H)*.7);grad.addColorStop(0,'transparent');grad.addColorStop(1,'#02070bbd');ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+}
+function randStatic(i){return 55+(i*43)%85}
+function finish(win){if(ended)return;ended=true;active=false;document.getElementById('hud').style.display='none';document.getElementById('objective').style.display='none';document.getElementById('hint').style.display='none';document.getElementById('overlay').style.display='flex';document.querySelector('.eyebrow').textContent=win?'EXTRACTION SUCCESSFUL':'SIGNAL LOST';document.querySelector('h1').innerHTML=win?'YOU<br>MADE IT':'GAME<br>OVER';document.querySelector('.desc').textContent=win?`You secured the supplies and survived the zone. Threats neutralized: ${kills}. The evac team is on its way.`:`The zone got the better of you. Supplies secured: ${supplies}/5. Threats neutralized: ${kills}. Regroup and try again.`;document.getElementById('start').textContent='PLAY AGAIN'}
+function loop(t){let dt=Math.min((t-last)/1000,.033);last=t;if(active)update(dt);draw();if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)document.getElementById('toast').style.opacity=0}requestAnimationFrame(loop)}
+document.getElementById('start').addEventListener('click',()=>{reset();active=true;document.getElementById('overlay').style.display='none';document.getElementById('hud').style.display='flex';document.getElementById('objective').style.display='block';document.getElementById('hint').style.display='block';document.querySelector('.eyebrow').textContent='A SURVIVAL EXPERIENCE';document.querySelector('h1').innerHTML='LAST<br>LIGHT';last=performance.now()});
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+canvas.addEventListener('mousedown',e=>{if(e.button===0)mouse.down=true});addEventListener('mouseup',e=>{if(e.button===0)mouse.down=false});
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
